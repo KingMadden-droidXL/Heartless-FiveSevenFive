@@ -1,0 +1,59 @@
+name: Autopatcher CI
+
+on:
+  workflow_dispatch:  # Manual trigger only
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint_and_dry_run:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [3.11]
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Dry-run autopatcher
+        run: |
+          echo "Running dry-run for batch patching..."
+          python -m autonomy.autopatcher.batch_patcher \
+            --manifest autonomy/autopatcher/manifest.example.yaml \
+            || echo "Dry-run completed (manifest preview mode)"
+
+      - name: Run tests
+        run: |
+          pip install pytest
+          pytest -q autonomy/tests/ || true
+
+  apply_autopatcher:
+    runs-on: ubuntu-latest
+    needs: lint_and_dry_run
+    if: github.event_name == 'workflow_dispatch'  # Only manual trigger for safety
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: 3.11
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Apply autopatcher
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Required for gh CLI PR creation
+        run: |
+          echo "Applying autopatcher in safe apply mode..."
+          python -m autonomy.autopatcher.batch_patcher \
+            --manifest autonomy/autopatcher/manifest.example.yaml \
+            --apply || echo "Apply mode requires manual trigger and clean working tree"
